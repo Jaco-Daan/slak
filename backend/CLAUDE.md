@@ -328,9 +328,11 @@ Renders `WorldState` into files packed into a ZIP:
 
 Key formatting rules per character block. Top-level (undated) keys come first, then **all dated blocks are emitted in strict chronological order** (`_date_key` parses `YYYY.M.D` into an int tuple) with the **birth block pinned first and the death block pinned last** regardless of any malformed dates:
 
+Indentation is **tabs** (`script_format.tabify` converts each leading 4-space run when rendering), matching the mod's own history files.
+
 Top-level (undated), in order:
-1. `name`, `dynasty`/`dynasty_house`, `religion`, `culture`
-2. `female = yes` only if female (omit for males — never write `female = no`)
+1. `name`, then `female = yes` directly under it only if female (omit for males, never write `female = no`), then a blank line
+2. `dynasty`/`dynasty_house`, `rite`, `culture` (the key is `rite`, not `religion`: Realms in Exile character history uses `rite =`)
 3. `father`/`mother` if known — **always written, including for adopted heirs** (the blood link must survive in start dates where the adopting parent isn't alive; the adopter still emits an `adopt` effect)
 4. Genetic `trait =` lines (top-level, no date block)
 5. `trait = {childhood_trait}` (top-level, no date block) if set

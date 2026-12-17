@@ -29,6 +29,8 @@ from random import Random
 
 from pydantic import BaseModel, Field
 
+from .script_format import tabify as _tabify
+
 
 # ---------------------------------------------------------------------------
 # Built-in data tables (verbatim from the Excel "Tables" sheet)
@@ -356,7 +358,12 @@ class JamieGenerator:
     def _add_character(self, cid: int, sex: str, birth_year: int, death_year: int,
                        death_cause: str, dynasty_member: bool, title_flag: bool,
                        marriage_year: int | None = None,
-                       father_id: str | None = None, mother_id: str | None = None) -> _Char:
+                       father_id: str | None = None, mother_id: str | None = None,
+                       heir: bool | None = None) -> _Char:
+        """`dynasty_member` controls the `dynasty =` line; `heir` (defaults to
+        `dynasty_member`) marks a dominant-sex line member who gets a nickname roll
+        and a spouse. Every blood child of the line is a dynasty member, but only
+        dominant-sex children are heirs."""
         s = self.s
         c = _Char()
         c.id = cid
@@ -381,7 +388,7 @@ class JamieGenerator:
         c.birth_md = self._md()
 
         # Nickname (dynasty heirs of the dominant sex, per the VBA), placed a year after birth.
-        is_heir = dynasty_member and (
+        is_heir = (dynasty_member if heir is None else heir) and (
             (sex == "Male" and s.dominant_sex == "MALE")
             or (sex == "Female" and s.dominant_sex == "FEMALE")
             or s.dominant_sex == "EQUAL"
@@ -466,7 +473,10 @@ class JamieGenerator:
 
             child = self._add_character(
                 self.char_id, sex, birth_year, death_year, death_cause,
-                dynasty_member=is_dominant, title_flag=title_flag,
+                # Every child of the line carries the dynasty, including
+                # non-dominant-sex siblings (e.g. unmarried daughters in a male
+                # line). Only the dominant sex is an heir.
+                dynasty_member=True, heir=is_dominant, title_flag=title_flag,
                 marriage_year=child_marriage,
                 father_id=father_id, mother_id=mother_id,
             )
@@ -562,19 +572,22 @@ def _name_token(name: str, loc_keys: bool) -> str:
 
 
 def render_character_history(gen: JamieGenerator) -> str:
+    """Matches the old Excel generator's layout: `female = yes` directly under
+    the name, each group (identity, parents, sexuality, traits, skills,
+    education, each dated block) separated by a blank line, tab indents."""
     s = gen.s
     out: list[str] = []
     for cid in gen.order:
         c = gen.chars[cid]
         out.append(f"{c.id_str} = {{")
         out.append(f"    name = {_name_token(c.name, s.option_loc_keys)}")
+        if c.sex == "Female":
+            out.append("    female = yes")
         out.append("")
         if c.dynasty_member:
             out.append(f"    dynasty = {s.dynasty_id}")
-        out.append(f"    religion = {s.faith_id}")
+        out.append(f"    rite = {s.faith_id}")
         out.append(f"    culture = {s.culture_id}")
-        if c.sex == "Female":
-            out.append("    female = yes")
         out.append("")
         if c.father_id:
             out.append(f"    father = {c.father_id}")
@@ -582,20 +595,25 @@ def render_character_history(gen: JamieGenerator) -> str:
             out.append("")
         if c.sexuality:
             out.append(f"    sexuality = {c.sexuality}")
-        for t in c.traits:
-            out.append(f"    trait = {t}")
+            out.append("")
+        if c.traits:
+            for t in c.traits:
+                out.append(f"    trait = {t}")
+            out.append("")
         if c.skills:
             for name in _SKILL_NAMES:
                 if name in c.skills:
                     out.append(f"    {name} = {c.skills[name]}")
+            out.append("")
         if c.education:
             out.append(f"    trait = {c.education}")
-        out.append("")
+            out.append("")
 
         bm, bd = c.birth_md
         out.append(f"    {c.birth_year}.{bm}.{bd} = {{")
         out.append("        birth = yes")
         out.append("    }")
+        out.append("")
 
         if c.nickname:
             nm, nd = gen._md()
@@ -605,6 +623,7 @@ def render_character_history(gen: JamieGenerator) -> str:
             out.append("            add_character_flag = had_nickname_event")
             out.append("        }")
             out.append("    }")
+            out.append("")
 
         if c.spouse_id and c.marriage_year is not None:
             mm, md = gen._md()
@@ -612,6 +631,7 @@ def render_character_history(gen: JamieGenerator) -> str:
             out.append(f"    {c.marriage_year}.{mm}.{md} = {{")
             out.append(f"        {verb} = {c.spouse_id}")
             out.append("    }")
+            out.append("")
 
         dm, dd = c.death_md
         out.append(f"    {c.death_year}.{dm}.{dd} = {{")
@@ -619,7 +639,7 @@ def render_character_history(gen: JamieGenerator) -> str:
         out.append("    }")
         out.append("}")
         out.append("")
-    return "\n".join(out)
+    return _tabify("\n".join(out))
 
 
 def _succession_events(gen: JamieGenerator) -> list[tuple[str, str, str]]:
@@ -654,7 +674,7 @@ def render_title_history(gen: JamieGenerator) -> str:
         lines.append(f"{indent}}}")
     if title_id:
         lines.append("}")
-    return "\n".join(lines)
+    return _tabify("\n".join(lines))
 
 
 def build_family_tree(gen: JamieGenerator) -> dict:
