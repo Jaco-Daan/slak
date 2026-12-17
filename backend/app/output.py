@@ -7,6 +7,7 @@ import zipfile
 from .simulation import WorldState
 from .schemas import Character
 from .parser import TITLE_PREFIXES
+from .script_format import tabify
 
 # Secrets emitted with the block form `add_secret = { type = X target = ... }`;
 # every other secret uses the bare form `add_secret = secret_X`.
@@ -36,6 +37,10 @@ def _format_character(c: Character, adopted_children: list | None = None) -> str
     adopted_children = adopted_children or []
     lines: list[str] = [f"{c.id} = {{"]
     lines.append(f"    name = {c.name}")
+    # `female = yes` directly under the name, ONLY if female (omit otherwise)
+    if c.is_female:
+        lines.append("    female = yes")
+    lines.append("")
 
     # Emit dynasty= (main house) XOR dynasty_house= (cadet branch), never both.
     if c.dynasty_house:
@@ -43,14 +48,9 @@ def _format_character(c: Character, adopted_children: list | None = None) -> str
     elif c.dynasty:
         lines.append(f"    dynasty = {c.dynasty}")
 
-    lines.append(f"    religion = {c.religion}")
+    lines.append(f"    rite = {c.religion}")
     lines.append(f"    culture = {c.culture}")
     lines.append("")
-
-    # `female = yes` ONLY if female (omit entirely otherwise)
-    if c.is_female:
-        lines.append("    female = yes")
-        lines.append("")
 
     # Father/mother are ALWAYS written, including for adopted heirs. The blood
     # link must persist in CK3 start dates where the adopting parent is not alive
@@ -278,7 +278,7 @@ def render_character_history(world: WorldState) -> str:
         sections.append(_dynasty_header("LOWBORN", "Lowborn (spouses & in-laws)"))
         sections.append("\n\n".join(fmt(c) for c in lowborn))
 
-    return "\n\n".join(sections) + "\n"
+    return tabify("\n\n".join(sections)) + "\n"
 
 
 def _date_sort_key(entry: tuple) -> tuple:
@@ -318,7 +318,7 @@ def render_title_history(world: WorldState, only_ids: set | None = None) -> str:
             out.append(f"        holder = {holder_id}")
             out.append("    }")
         out.append("}")
-    return "\n".join(out) + "\n"
+    return tabify("\n".join(out)) + "\n"
 
 
 def _title_block_spans(text: str) -> dict[str, tuple[int, int]]:
